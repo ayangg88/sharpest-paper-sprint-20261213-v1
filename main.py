@@ -28,34 +28,33 @@ LAMPORTS = 1_000_000_000
 TX_FEE_FALLBACK = 105_000
 
 # --- entry filters -----------------------------------------------------------
-RQ_MIN_SOL = 40.0            # real quote reserve band for a main entry
+RQ_MIN_SOL = 24.0            # real quote reserve band for a main entry
 RQ_MAX_SOL = 120.0
-DIP_MIN = 0.16               # price at least this far below observed peak
+DIP_MIN = 0.10               # price at least this far below observed peak
 DIP_MAX = 0.32               # ... and at most this far (not a corpse)
-BUYERS_MIN = 24              # distinct buyers in the last 900 slots
+BUYERS_MIN = 16              # distinct buyers in the last 900 slots
 BUYERS_WINDOW = 900
 FLOW_WINDOW = 250            # slots for the buy/sell flow check
-FLOW_RATIO = 4.0             # buy SOL >= FLOW_RATIO * sell SOL over window
-SEASONED_AGE = 1800          # slots since creation ...
-SEASONED_TRADES = 60         # ... or trades seen when creation was unseen
-COOLDOWN_SLOTS = 900         # after an exit before the same mint again
-MAX_ENTRIES_PER_MINT = 2
+FLOW_RATIO = 2.5             # buy SOL >= FLOW_RATIO * sell SOL over window
+SEASONED_AGE = 900           # slots since creation ...
+SEASONED_TRADES = 30         # ... or trades seen when creation was unseen
+COOLDOWN_SLOTS = 300         # after an exit before the same mint again
+MAX_ENTRIES_PER_MINT = 3
 REENTRY_FACTOR = 0.74        # re-enter only well below the last exit price
 MAX_MAIN_POSITIONS = 3       # of the 5 the harness allows; filler uses spare
 
 # --- sizing ------------------------------------------------------------------
 CLIP_BPS_OF_RQ = 0.0095      # each buy clip <= 0.95% of real reserve
-ADD_SPACING_SLOTS = 600      # minimum slots between adds to one position
-STAKE_CAP_OF_BOOK = 0.40     # per-position stake cap vs book equity
-EXPOSURE_CAP_OF_BOOK = 0.90  # total exposure cap vs book equity
-ADD_GAIN_MIN = -0.25         # keep adding while the position is in this band
+STAKE_CAP_OF_BOOK = 1.037    # per-position stake cap vs book equity
+EXPOSURE_CAP_OF_BOOK = 0.995  # total exposure cap vs book equity
+ADD_GAIN_MIN = -0.449        # keep adding while the position is in this band
 ADD_GAIN_MAX = 0.50
-MIN_ENTRY_LAMPORTS = 250_000_000  # 0.25 SOL; no dust main positions
-MIN_ADD_LAMPORTS = 100_000_000    # 0.10 SOL; dust adds only feed tx fees
+MIN_ENTRY_LAMPORTS = 10_000_000   # 0.01 SOL
+MIN_ADD_LAMPORTS = 10_000_000     # 0.01 SOL
 
 # --- exits -------------------------------------------------------------------
 SELL_CHUNK_BPS_OF_RQ = 0.00726    # each sell chunk value <= 0.726% of reserve
-STOP_GAIN = -0.20
+STOP_GAIN = -0.279
 TRAIL_ARM_GAIN = 0.345            # trailing exit arms after this peak gain
 TRAIL_DROP = 0.281                # exit if value ratio falls this far off peak
 MAX_HOLD_SLOTS = 9957
@@ -528,15 +527,14 @@ class Trader:
                 continue
             if meta.exiting or meta.harvest_remaining > 0:
                 continue
-            if self.pending_buy_lamports(mint) > 0:
-                continue  # let the last clip land before adding another
-            if slot - meta.last_add_slot < ADD_SPACING_SLOTS:
-                continue  # accumulate slowly; the signal must persist
+            # Adds are pipelined: a pending buy does not block the next
+            # clip (pending counts toward stake/exposure/free cash below),
+            # and there is no spacing between adds.
             tokens, cost = self.positions[mint]
             if cost <= 0:
                 continue
             gain = self.sell_value_lamports(curve, tokens) / cost - 1.0
-            if gain < ADD_GAIN_MIN or gain > ADD_GAIN_MAX:
+            if gain < ADD_GAIN_MIN or gain >= ADD_GAIN_MAX:
                 continue
             if curve.net_flow(slot) < 0:
                 continue
